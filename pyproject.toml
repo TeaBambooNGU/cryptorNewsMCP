@@ -1,0 +1,23 @@
+[project]
+name = "crypto-news-mcp"
+version = "0.1.0"
+description = "MCP server for CryptoPanic market news, tailored for crypto research agents."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "httpx>=0.27.0",
+  "mcp>=1.12.4",
+]
+
+[project.scripts]
+crypto-news-mcp = "crypto_news_mcp.server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/crypto_news_mcp"]
+
+[tool.uv]
+package = true
