@@ -1,23 +1,43 @@
 from __future__ import annotations
 
+import re
+
 from .config import SUPPORTED_FILTERS, SUPPORTED_KINDS, SUPPORTED_REGIONS
 from .errors import CryptoNewsError
 
-MAX_LIMIT = 50
-MIN_LIMIT = 1
-MAX_LOOKBACK_HOURS = 168
-MIN_LOOKBACK_HOURS = 1
-MAX_TOP_K = 20
-MIN_TOP_K = 1
-ALLOWED_BRIEF_HORIZONS = {"intraday", "swing"}
+_CURRENCY_PATTERN = re.compile(r"^[A-Za-z0-9]{2,10}$")
+_MAX_CURRENCIES = 20
 
 
 def normalize_currencies(currencies: list[str] | None) -> str | None:
     if not currencies:
         return None
-    normalized = [item.strip().upper() for item in currencies if item and item.strip()]
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for item in currencies:
+        symbol = item.strip().upper()
+        if not symbol:
+            continue
+        if not _CURRENCY_PATTERN.fullmatch(symbol):
+            raise CryptoNewsError(
+                code="INVALID_PARAMS",
+                message=(
+                    "Invalid currency symbol "
+                    f"'{item}'. Expected 2-10 letters/numbers (e.g. BTC, ETH, SOL)."
+                ),
+            )
+        if symbol in seen:
+            continue
+        seen.add(symbol)
+        normalized.append(symbol)
+
     if not normalized:
         return None
+    if len(normalized) > _MAX_CURRENCIES:
+        raise CryptoNewsError(
+            code="INVALID_PARAMS",
+            message=f"Too many currencies: {len(normalized)}. Maximum is {_MAX_CURRENCIES}.",
+        )
     return ",".join(normalized)
 
 
@@ -51,42 +71,5 @@ def validate_kind(kind: str) -> str:
         raise CryptoNewsError(
             code="INVALID_PARAMS",
             message=f"Unsupported kind '{kind}'. Allowed: {sorted(SUPPORTED_KINDS)}",
-        )
-    return normalized
-
-
-def validate_limit(limit: int) -> int:
-    if not (MIN_LIMIT <= limit <= MAX_LIMIT):
-        raise CryptoNewsError(
-            code="INVALID_PARAMS",
-            message=f"limit must be between {MIN_LIMIT} and {MAX_LIMIT}",
-        )
-    return limit
-
-
-def validate_lookback_hours(lookback_hours: int) -> int:
-    if not (MIN_LOOKBACK_HOURS <= lookback_hours <= MAX_LOOKBACK_HOURS):
-        raise CryptoNewsError(
-            code="INVALID_PARAMS",
-            message=f"lookback_hours must be between {MIN_LOOKBACK_HOURS} and {MAX_LOOKBACK_HOURS}",
-        )
-    return lookback_hours
-
-
-def validate_top_k(top_k: int) -> int:
-    if not (MIN_TOP_K <= top_k <= MAX_TOP_K):
-        raise CryptoNewsError(
-            code="INVALID_PARAMS",
-            message=f"top_k must be between {MIN_TOP_K} and {MAX_TOP_K}",
-        )
-    return top_k
-
-
-def validate_horizon(horizon: str) -> str:
-    normalized = horizon.strip().lower()
-    if normalized not in ALLOWED_BRIEF_HORIZONS:
-        raise CryptoNewsError(
-            code="INVALID_PARAMS",
-            message=f"horizon must be one of {sorted(ALLOWED_BRIEF_HORIZONS)}",
         )
     return normalized

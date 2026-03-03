@@ -37,7 +37,8 @@ class CryptoPanicClient:
             params["regions"] = region
         if news_filter:
             params["filter"] = news_filter
-        if kind:
+        # CryptoPanic treats missing kind as "all"; explicitly passing all can trigger 500 intermittently.
+        if kind and kind != "all":
             params["kind"] = kind
         if following:
             params["following"] = "true"
@@ -77,7 +78,10 @@ class CryptoPanicClient:
             message = self._extract_error_message(payload, fallback="Rate limited by upstream API")
             raise CryptoNewsError(code="RATE_LIMITED", message=message, status_code=response.status_code)
         if response.is_error:
-            message = self._extract_error_message(payload, fallback="Upstream API request failed")
+            message = self._extract_error_message(
+                payload,
+                fallback=self._build_http_error_message(response, "Upstream API request failed"),
+            )
             raise CryptoNewsError(code="UPSTREAM_ERROR", message=message, status_code=response.status_code)
 
         if isinstance(payload, dict) and payload.get("error"):
@@ -107,3 +111,12 @@ class CryptoPanicClient:
             if isinstance(raw, str) and raw.strip():
                 return raw.strip()
         return fallback
+
+    @staticmethod
+    def _build_http_error_message(response: httpx.Response, prefix: str) -> str:
+        body_text = response.text.strip()
+        if len(body_text) > 240:
+            body_text = body_text[:240] + "...(truncated)"
+        if body_text:
+            return f"{prefix} (status={response.status_code}, body={body_text})"
+        return f"{prefix} (status={response.status_code})"

@@ -1,19 +1,20 @@
 # crypto-news-mcp
 
-面向加密市场投研 Agent 的 MCP Server（Python + uv），对接 CryptoPanic `GET /posts/` 新闻接口并暴露为可调用 tools。
+面向加密市场 Agent 的 MCP Server（Python + FastMCP）。  
+服务仅封装 CryptoPanic Developer API 的 `GET /posts/`，并提供 AI 友好的结构化结果。
 
 ## 1. 能力边界
 
-- 仅提供**只读**能力，不执行任何写操作。
-- 数据源固定为 CryptoPanic Developer API：
-  - Base URL: `https://cryptopanic.com/api/developer/v2`
-  - Endpoint: `GET /posts/`
-- 传输方式：`stdio`（本地集成到 Codex / Claude Code）。
+- 只读服务，不包含任何写操作
+- 当前传输方式：`stdio`
+- 上游端点：`/api/developer/v2/posts/`
+- 固定行为：`public=true`、`kind=news`、`region=en`
 
 ## 2. 前置依赖
 
 - Python `>=3.11`
 - [uv](https://docs.astral.sh/uv/)
+- 有效的 `CRYPTOPANIC_AUTH_TOKEN`
 
 ## 3. 快速开始
 
@@ -21,154 +22,59 @@
 uv venv
 uv sync
 cp .env.example .env
-```
-
-配置环境变量（至少要有 token）：
-
-```bash
-export CRYPTOPANIC_AUTH_TOKEN="你的 token"
-```
-
-启动 MCP Server（stdio）：
-
-```bash
+export CRYPTOPANIC_AUTH_TOKEN="your_token"
 uv run crypto-news-mcp
 ```
 
 ## 4. Tool 清单
 
-### 4.1 `get_news_posts`
+### `get_capabilities`（只读）
 
-按条件拉取新闻原始列表，返回标准化字段。
+用途：返回工具能力、固定默认行为、可用 filter、示例参数和错误码，建议 AI 在首次调用前先执行该 tool。
 
-输入参数：
+输出核心字段：
 
-- `currencies?: string[]` 示例 `["BTC", "ETH"]`
-- `region?: string` 默认 `en`
-- `news_filter?: string` 可选值：`rising|hot|bullish|bearish|important|saved|lol`
-- `kind?: string` 可选值：`news|media|all`，默认 `all`
-- `following?: boolean` 默认 `false`（仅 private 模式可用）
-- `public_mode?: boolean` 默认 `false`
-- `limit?: number` 范围 `1..50`，默认 `20`
+- `server_name`
+- `tool_name`
+- `defaults`
+- `supported_filters`
+- `input_examples`
+- `error_codes`
 
-输出结构（示例字段）：
+### `get_posts`（只读）
 
-- `mode`
-- `total_available`
-- `returned`
-- `next` / `previous`
-- `items[]`（`id/title/url/published_at/source/currencies/...`）
-
-### 4.2 `get_news_digest`
-
-返回更适合投研链路消费的简版摘要。
+用途：获取加密新闻，并返回结构化摘要 + 裁剪后的上游原始分页数据。
 
 输入参数：
 
-- 与 `get_news_posts` 基本一致（不含 `following`）
-- `kind` 默认 `news`
-- `limit` 默认 `10`
+- `currencies?: string[]`  
+  2-10 位字母/数字，自动去重并转大写（如 `["btc", "ETH"] -> ["BTC","ETH"]`）
+- `news_filter?: "rising" | "hot" | "bullish" | "bearish" | "important" | "saved" | "lol"`
+- `limit?: number`（1-50，默认 10）
 
-输出结构（示例字段）：
+输出核心字段：
 
-- `generated_at`
-- `count`
-- `items[]`（`title/source/published_at/currencies/signal_score/sentiment_hint/url`）
-
-### 4.3 `health_check`
-
-快速检查 token 与上游连通性。
-
-输入参数：
-
-- `public_mode?: boolean` 默认 `false`
-
-输出结构：
-
-- `status`（`ok`）
-- `checked_at`
-- `mode`
-- `upstream_total_available`
-
-### 4.4 `get_research_signals`（投研专用）
-
-输出面向策略链路消费的结构化信号，强调可解释性（含证据字段）。
-
-输入参数：
-
-- `currencies?: string[]`
-- `region?: string` 默认 `en`
-- `news_filter?: string`
-- `kind?: string` 默认 `all`
-- `public_mode?: boolean` 默认 `false`
-- `lookback_hours?: number` 范围 `1..168`，默认 `24`
-- `min_score?: number` 默认 `0`
-- `top_k?: number` 范围 `1..20`，默认 `10`
-
-输出关键字段：
-
-- `items[].event_type`（如 `regulation/etf/security/macro`）
-- `items[].signal_score`
-- `items[].sentiment`
-- `items[].confidence`
-- `items[].evidence`（votes/source_weight/time_decay/event_bonus/relevance_bonus）
-- `items[].latency_minutes`
-
-### 4.5 `get_catalyst_watchlist`（投研专用）
-
-按币种聚合催化剂事件。
-
-输入参数：
-
-- `currencies?: string[]`
-- `region?: string` 默认 `en`
-- `public_mode?: boolean` 默认 `false`
-- `lookback_hours?: number` 范围 `1..168`，默认 `48`
-- `top_k?: number` 范围 `1..20`，默认 `5`
-
-输出关键字段：
-
-- `items[].currency`
-- `items[].top_signals[]`
-- `items[].event_mix`（事件类型分布）
-
-### 4.6 `build_market_brief`（投研专用）
-
-生成可直接给 Agent 消费的市场简报结构。
-
-输入参数：
-
-- `currencies?: string[]`
-- `region?: string` 默认 `en`
-- `public_mode?: boolean` 默认 `false`
-- `horizon?: string` 可选 `intraday|swing`
-
-输出关键字段：
-
-- `bull_case`
-- `bear_case`
-- `key_risks`
-- `what_to_watch_next_24h`
+- `query`：实际生效参数（归一化后）
+- `summary`：`upstream_count`、`returned_count`、`has_next_page`
+- `items`：面向 AI 的精简新闻条目（标题、链接、币种、投票摘要等）
+- `raw_page`：上游原始分页结构（`results` 已按 `limit` 截断）
 
 ## 5. 错误语义
 
-tools 抛错统一包含业务码前缀：
+- `INVALID_PARAMS`：参数格式/范围错误
+- `AUTH_FAILED`：缺失或无效 token
+- `RATE_LIMITED`：上游限流
+- `UPSTREAM_ERROR`：上游异常或网络错误
 
-- `INVALID_PARAMS`：参数非法（如 `kind/region/limit` 不合法）
-- `AUTH_FAILED`：鉴权失败（token 缺失或无效）
-- `RATE_LIMITED`：上游限流（HTTP 429）
-- `UPSTREAM_ERROR`：上游错误/网络错误/响应格式异常
+## 6. 认证与安全
 
-## 6. 安全与认证
-
-- 使用环境变量 `CRYPTOPANIC_AUTH_TOKEN`，不要把 token 硬编码到源码或提交到 Git。
-- 建议在生产侧加调用频率限制与上游响应缓存（特别是高并发 agent 场景）。
+- 使用环境变量 `CRYPTOPANIC_AUTH_TOKEN`，不要硬编码到仓库
+- 建议通过本地 `.env` 或客户端进程环境注入 token
+- 服务仅透传最小必要信息，不做持久化
 
 ## 7. 客户端接入示例
 
-> 以下示例按常见 MCP 配置格式给出，按你的客户端版本做微调即可。
-
-### 7.1 Codex
+### Codex
 
 ```toml
 [mcp_servers.crypto-news-mcp]
@@ -180,7 +86,7 @@ cwd = "/Users/teabamboo/Documents/AIplusLLM/cryptorNewsMCP"
 CRYPTOPANIC_AUTH_TOKEN = "your_token"
 ```
 
-### 7.2 Claude Code
+### Claude Code
 
 ```json
 {
@@ -197,28 +103,16 @@ CRYPTOPANIC_AUTH_TOKEN = "your_token"
 }
 ```
 
-## 8. 开发与测试
+## 8. 常见故障排查
 
-安装依赖：
+- 启动报 `AUTH_FAILED`：确认 `CRYPTOPANIC_AUTH_TOKEN` 已注入进 MCP 进程环境
+- 调用报 `INVALID_PARAMS`：检查 `currencies` 是否仅含 2-10 位字母/数字，`limit` 是否在 1-50
+- 调用报 `RATE_LIMITED`：降低请求频率，或稍后重试
+- 调用报 `UPSTREAM_ERROR`：检查网络连通性、token 权限和上游服务状态
 
-```bash
-uv sync
-```
-
-运行测试：
+## 9. 开发与测试
 
 ```bash
 uv run python -m unittest discover -s tests -p "test_*.py" -v
+uv run python scripts/check_native_posts_tool.py
 ```
-
-本地直接运行服务：
-
-```bash
-uv run crypto-news-mcp
-```
-
-## 9. 常见故障排查
-
-- 启动即报 `AUTH_FAILED`：检查 `CRYPTOPANIC_AUTH_TOKEN` 是否已注入当前终端会话。
-- `RATE_LIMITED`：降低调用频率并在 Agent 侧引入缓存。
-- `UPSTREAM_ERROR`：先用 curl 验证 API 可达性，再检查网络代理与超时配置。
